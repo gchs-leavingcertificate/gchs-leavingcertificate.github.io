@@ -185,7 +185,9 @@ body.is-landing #landing{display:flex}
   .l-wrap{padding:0 20px}
 }
 @media (prefers-reduced-motion:reduce){.l-card,.l-card .go svg{transition:none}.l-card:hover{transform:none}}
-header.top .swap{margin-left:auto;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 11px;background:var(--soft)}
+header.top .help-link{margin-left:auto;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 11px;background:var(--soft)}
+header.top .help-link:hover{border-color:var(--accent)}
+header.top .swap{margin-left:0;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 11px;background:var(--soft)}
 header.top .swap:hover{border-color:var(--accent)}
 @media print{
   html,body{background:#fff!important;margin:0!important;padding:0!important}
@@ -240,6 +242,7 @@ header.top .swap:hover{border-color:var(--accent)}
 <header class="top">
   <h1>School Leaving Certificate Generator</h1>
   <span class="sub" id="secName"></span>
+  <a class="help-link" href="help.html" target="_blank" rel="noopener">Help</a>
   <a class="swap" href="#" id="swapSec">Change section</a>
 </header>
 
