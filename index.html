@@ -143,6 +143,17 @@ body.is-landing #landing{display:flex}
 .l-top{padding:26px 0;display:flex;align-items:center;gap:14px;font-size:14px;font-weight:600;letter-spacing:.02em;color:rgba(244,241,234,.72)}
 .l-top .dot{width:8px;height:8px;border-radius:50%;background:var(--l-red)}
 .l-main{flex:1;display:flex;align-items:center;padding:34px 0 56px}
+
+.l-top{justify-content:space-between;gap:20px}
+.l-location{display:flex;align-items:center;gap:14px;min-width:0}
+.l-clock{flex:none;text-align:right;padding:10px 15px 9px;border:1px solid rgba(244,241,234,.15);border-radius:12px;
+  background:linear-gradient(135deg,rgba(244,241,234,.075),rgba(224,74,95,.055));
+  box-shadow:0 8px 28px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.035)}
+.l-clock-time{display:flex;align-items:baseline;justify-content:flex-end;gap:9px;font-size:clamp(21px,2.3vw,29px);font-weight:700;line-height:1.1;letter-spacing:.035em;font-variant-numeric:tabular-nums;color:var(--l-cream)}
+.l-clock-zone{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--l-red);border:1px solid rgba(224,74,95,.4);border-radius:5px;padding:3px 5px}
+.l-clock-date{margin-top:5px;font-size:10px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:rgba(244,241,234,.55)}
+@media(max-width:600px){.l-top{align-items:flex-start;flex-direction:column}.l-clock{align-self:flex-end;margin-top:-5px}.l-location{font-size:12px}}
+
 .l-hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
 .l-logo{width:clamp(120px,15vw,176px);aspect-ratio:1;border-radius:50%;background:var(--l-cream);display:grid;place-items:center;
   box-shadow:0 0 0 8px rgba(244,241,234,.07),0 24px 60px rgba(0,0,0,.5);overflow:hidden}
@@ -203,7 +214,13 @@ header.top .swap:hover{border-color:var(--accent)}
 </head>
 <body class="mode-full">
 <div id="landing">
-  <div class="l-wrap l-top"><span class="dot" aria-hidden="true"></span>Byculla, Mumbai &middot; Maharashtra State Board</div>
+  <div class="l-wrap l-top">
+    <div class="l-location"><span class="dot" aria-hidden="true"></span>Byculla, Mumbai &middot; Maharashtra State Board</div>
+    <div class="l-clock" aria-label="Current date and time in Indian Standard Time">
+      <div class="l-clock-time"><span id="lClockTime">--:--:--</span><span class="l-clock-zone">IST</span></div>
+      <div class="l-clock-date" id="lClockDate">Loading date...</div>
+    </div>
+  </div>
   <main class="l-wrap l-main">
     <div>
       <div class="l-hero">
@@ -238,6 +255,29 @@ header.top .swap:hover{border-color:var(--accent)}
   var h = (location.hash || '').replace('#','').toLowerCase();
   if (h !== 'primary' && h !== 'secondary') document.body.classList.add('is-landing');
 })();
+
+(function(){
+  var timeEl = document.getElementById('lClockTime');
+  var dateEl = document.getElementById('lClockDate');
+  if (!timeEl || !dateEl) return;
+  var timeFormatter = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+  });
+  var dateFormatter = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', weekday: 'long', day: '2-digit', month: 'short', year: 'numeric'
+  });
+  function updateClock(){
+    var now = new Date();
+    timeEl.textContent = timeFormatter.format(now).replace(/\s(am|pm)$/i, '').trim();
+    var parts = timeFormatter.formatToParts(now);
+    var period = parts.find(function(part){ return part.type === 'dayPeriod'; });
+    timeEl.textContent += period ? ' ' + period.value.toUpperCase() : '';
+    dateEl.textContent = dateFormatter.format(now);
+  }
+  updateClock();
+  window.setInterval(updateClock, 1000);
+})();
+
 </script>
 <header class="top">
   <h1>School Leaving Certificate Generator</h1>
