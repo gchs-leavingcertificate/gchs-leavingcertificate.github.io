@@ -97,6 +97,32 @@ body.mode-data .tpl{opacity:.3}
 .subh{margin:14px 0 2px;font-size:12.5px;font-weight:650;color:var(--fg)}
 #printRoot{display:none}
 
+/* ---------- certificate page uses the same theme as the landing page (always dark, any system setting) ---------- */
+:root{
+  --bg:#110d10; --panel:#1a1519; --fg:#f4f1ea; --muted:#b1aaa3; --line:#34292f; --soft:#241c22;
+  --accent:#e04a5f; --accent-fg:#110d10; --ok:#6fd49a; --err:#ff8f9b; --warn:#e8b45a;
+  --sans:"Inter Tight","Helvetica Neue",Arial,system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+body:not(.is-landing){
+  background:
+    radial-gradient(60rem 36rem at 92% -10%,rgba(98,76,190,.30),transparent 62%),
+    radial-gradient(40rem 28rem at 30% 110%,rgba(224,74,95,.12),transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+}
+header.top{background:rgba(26,21,25,.92);backdrop-filter:blur(6px)}
+header.top h1{font-weight:800;letter-spacing:-.02em;font-size:17px}
+header.top h1::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:10px;vertical-align:middle}
+header.top .sub{font-weight:500}
+.step h2{font-weight:700;letter-spacing:.1em}
+button.primary{font-weight:700}
+button:hover:not(:disabled){border-color:var(--accent)}
+button.primary:hover:not(:disabled){filter:brightness(1.08)}
+button:disabled{opacity:.5;cursor:not-allowed}
+summary{font-weight:600}
+.panel{scrollbar-color:#4a3d45 transparent}
+
 /* ---------- landing page ---------- */
 :root{--l-bg:#110d10;--l-cream:#f4f1ea;--l-red:#e04a5f;--l-violet:#241f45;--l-line:rgba(244,241,234,.14);
   --l-display:"Inter Tight","Helvetica Neue",Arial,system-ui,sans-serif}
@@ -293,7 +319,7 @@ header.top .swap:hover{border-color:var(--accent)}
       <label class="chk"><input type="checkbox" id="distFromPob"> If district is blank, use the place of birth</label>
       <label class="chk"><input type="checkbox" id="titleCase"> Change text written in CAPITALS to Title Case</label>
       <div class="grid2">
-        <div><label class="f" for="dLeave">Date of leaving</label><input type="text" id="dLeave" placeholder="31.05.2026"></div>
+        <div><label class="f" for="dLeave">Date of leaving</label><input type="text" id="dLeave" placeholder="31.05.2027"></div>
         <div><label class="f" for="dStd">Standard studying</label><input type="text" id="dStd" ></div>
       </div>
       <label class="f" for="dLast">Last school attended and Std.</label>
@@ -685,6 +711,7 @@ const SERIAL_API_URL = 'https://script.google.com/macros/s/AKfycbwvL5dEEUIUsN9r4
 // WARNING: a key in a public GitHub Pages file is visible to visitors.
 const SERIAL_API_KEY = 'GloriaLC_2027_SerialNumberGeneratorV1';
 let serialApiBusy = false;
+let pendingStudents = []; // GR no. and name for each pending serial, same order
 let pendingSerials = []; // Exact serials reserved for the print job currently awaiting confirmation
 
 function serialApiRequest(params){
@@ -705,6 +732,7 @@ async function refreshSerialFromApi(){
   try{
     const data = await serialApiRequest({action:'get'});
     if (!data || data.success !== true || !data.nextSerial) throw new Error(data && data.error || 'Invalid response from serial service.');
+    if (data.section !== SEC) throw new Error('The serial service did not confirm the ' + SECT.label + ' section. Deploy the new Serial_Register script version.');
     S.cfg.serial = String(data.nextSerial);
     saveCfg();
     $('#serial').value = S.cfg.serial;
@@ -721,9 +749,21 @@ async function reserveSerialsFromApi(count){
   if (SERIAL_API_KEY === 'REPLACE_WITH_YOUR_APPS_SCRIPT_API_KEY')
     throw new Error('Add your Apps Script API key to SERIAL_API_KEY in this HTML file before printing.');
   const data = await serialApiRequest({action:'reserve', count:String(count), key:SERIAL_API_KEY});
+  if (data && data.success === true && data.section !== SEC)
+    throw new Error('The serial service did not confirm the ' + SECT.label + ' section. Deploy the new Serial_Register script version.');
   if (!data || data.success !== true || !Array.isArray(data.allocated) || data.allocated.length !== count)
     throw new Error(data && data.error || 'The serial service returned an invalid allocation.');
   return data;
+}
+/* After Yes: write which student each printed serial belongs to (sent in small batches to keep the web address short). */
+async function confirmSerialsToApi(serials, students){
+  if (!serials || !serials.length) return {success:true};
+  for (let a = 0; a < serials.length; a += 25){
+    const rows = serials.slice(a, a + 25).map((sr, j) => { const st = students[a + j] || {}; return [sr, st.gr || '', st.name || '']; });
+    const data = await serialApiRequest({action:'confirm', students:JSON.stringify(rows), key:SERIAL_API_KEY});
+    if (!data || data.success !== true) throw new Error(data && data.error || 'The serial service could not record the students.');
+  }
+  return {success:true};
 }
 async function releaseSerialsToApi(serials){
   if (!serials || !serials.length) return {success:true};
@@ -1138,15 +1178,18 @@ function startPrint(kind, action){
 async function printMain(){
   if (S.cfg.mode === 'dup'){ printDupOnly(); return; }
   const keys = startPrint('main', printMain); if (!keys) return;
-  if (serialApiBusy) return;
+  if (serialApiBusy || awaitingConfirm) return;
   serialApiBusy = true;
   $('#printBtn').disabled = true;
+  openConfirmWin();
   let allocated = [];
   try{
     setMsg('#printMsg', 'Reserving serial numbers from the shared register...', '');
     const allocation = await reserveSerialsFromApi(keys.length);
     allocated = allocation.allocated.map(String);
     pendingSerials = allocated.slice();
+    pendingStudents = keys.map(k => { const i = S.index.get(k); return {gr: String(k), name: i == null ? '' : nameOf(i)}; });
+    awaitingConfirm = true;
     S.cfg.serial = pendingSerials[0];
     saveCfg(); $('#serial').value = S.cfg.serial; $('#f_serial').value = S.cfg.serial; fit($('#f_serial'));
     S.pendingAdvance = keys.length;
@@ -1156,23 +1199,25 @@ async function printMain(){
       const ok = await savePdf(keys);
       if (!ok){
         await releaseSerialsToApi(allocated);
+        closeConfirmWin(); awaitingConfirm = false;
         pendingSerials = []; S.pendingAdvance = 0; S.pendingDup = null;
         await refreshSerialFromApi(); return;
       }
     }
-    setMsg('#printMsg', 'Reserved serial number(s): ' + allocation.allocated.join(', ') + '. After the print window closes, confirm whether they printed successfully.', 'ok');
+    setMsg('#printMsg', 'Reserved serial number(s): ' + allocation.allocated.join(', ') + '. After the print window closes, confirm in the ' + (confirmAlive() ? 'pop-up window' : 'box below') + ' whether they printed successfully. The Print button stays disabled until you answer.', 'ok');
     runPrint(buildPages('main', keys), booklet);
   }catch(error){
     if (allocated.length){
       try{ await releaseSerialsToApi(allocated); }
       catch(releaseError){ setMsg('#printMsg', 'Print setup failed and the serials could not be returned automatically: ' + allocated.join(', ') + '. ' + (releaseError.message || releaseError), 'err'); }
     }
+    closeConfirmWin(); awaitingConfirm = false;
     pendingSerials = []; S.pendingAdvance = 0; S.pendingDup = null;
     setMsg('#printMsg', 'Could not complete print setup. ' + (error.message || error), 'err');
     await refreshSerialFromApi();
   }finally{
     serialApiBusy = false;
-    $('#printBtn').disabled = false;
+    $('#printBtn').disabled = awaitingConfirm;
   }
 }
 function printDupOnly(){
@@ -1251,37 +1296,96 @@ function offerDuplicatePrint(keys){
   $('#dupNow').addEventListener('click', () => { box.hidden = true; S.ack = true; printDupOnly(); });
   $('#dupSkip').addEventListener('click', () => { box.hidden = true; });
 }
-async function decideReservedSerials(serials, duplicateKeys){
+/* The print confirmation lives in its own small pop-up window; if the browser blocks pop-ups, the old in-page box is used instead. */
+let confirmWin = null;
+let awaitingConfirm = false;   /* true from the moment serials are reserved until Yes or No is answered */
+function setAwaiting(v){ awaitingConfirm = v; $('#printBtn').disabled = v || serialApiBusy; }
+const CONFIRM_SHELL = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Confirm print | Gloria Convent High School</title>' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
+  'html,body{margin:0;height:100%}body{background:#1c1f26;color:#e8eaf0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:22px;box-sizing:border-box}' +
+  '#c{width:100%;max-width:420px;border:1px solid #e0b252;border-radius:14px;background:#2a2a2a;padding:20px 22px}' +
+  'h2{margin:0 0 8px;font-size:18px;line-height:1.3}p{margin:0 0 10px;color:#c9ccd4;font-size:14.5px}.s{color:#e8eaf0}' +
+  '.row{display:flex;flex-direction:column;gap:10px;margin-top:14px}' +
+  'button{font:600 15px system-ui,sans-serif;padding:12px 14px;border-radius:9px;border:1px solid #3a3f4b;background:#22252d;color:#e8eaf0;cursor:pointer}' +
+  'button.p{background:#8fa8ff;border-color:#8fa8ff;color:#10131a}button:hover{filter:brightness(1.1)}button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.5;cursor:default}' +
+  '</style></head><body><div id="c"></div></body></html>';
+function openConfirmWin(){
+  try{
+    const W = 460, H = 360;
+    const l = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || W) - W) / 2));
+    const t = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || H) - H) / 2));
+    const w = window.open('', 'slcPrintConfirm', 'popup=yes,width=' + W + ',height=' + H + ',left=' + l + ',top=' + t);
+    if (!w) return null;
+    w.document.open(); w.document.write(CONFIRM_SHELL); w.document.close();
+    confirmWin = w;
+    setConfirmBody('<h2>Printing in progress</h2><p>Keep this window open. When the print dialog closes, you will be asked here whether the certificate printed.</p>');
+    return w;
+  }catch(e){ confirmWin = null; return null; }
+}
+const confirmAlive = () => !!(confirmWin && !confirmWin.closed);
+function setConfirmBody(html){ try{ confirmWin.document.getElementById('c').innerHTML = html; }catch(e){} }
+function closeConfirmWin(){ try{ if (confirmWin && !confirmWin.closed) confirmWin.close(); }catch(e){} confirmWin = null; }
+
+function askPrintResult(serials){
+  return new Promise(resolve => {
+    const pl = serials.length !== 1, list = esc(serials.join(', '));
+    const inline = () => {
+      const box = $('#batchWarn');
+      box.hidden = false;
+      box.innerHTML = '<p><b>Did the original certificate' + (pl ? 's' : '') + ' print successfully?</b> The browser cannot tell whether you clicked Print or Cancel. Confirm manually. Reserved serial' + (pl ? 's' : '') + ': ' + list + '.</p>' +
+        '<div class="btnrow"><button type="button" id="serialPrinted" class="primary">Yes \u2014 printed successfully</button><button type="button" id="serialCancelled">No \u2014 cancelled / not printed</button></div>';
+      const fin = v => { $('#serialPrinted').disabled = true; $('#serialCancelled').disabled = true; resolve(v); };
+      $('#serialPrinted').addEventListener('click', () => fin('printed'), {once:true});
+      $('#serialCancelled').addEventListener('click', () => fin('cancelled'), {once:true});
+    };
+    if (!confirmAlive()){ inline(); return; }
+    setConfirmBody('<h2>Did the original certificate' + (pl ? 's' : '') + ' print successfully?</h2>' +
+      '<p>The browser cannot tell whether you clicked Print or Cancel. Confirm manually.</p>' +
+      '<p class="s">Reserved serial' + (pl ? 's' : '') + ': <b>' + list + '</b></p>' +
+      '<div class="row"><button type="button" id="y" class="p">Yes \u2014 printed successfully</button><button type="button" id="n">No \u2014 cancelled / not printed</button></div>');
+    let done = false, timer = null;
+    const fin = v => { if (done) return; done = true; clearInterval(timer); setConfirmBody('<h2>Saving\u2026</h2>'); resolve(v); };
+    try{
+      const d = confirmWin.document;
+      d.getElementById('y').addEventListener('click', () => fin('printed'));
+      d.getElementById('n').addEventListener('click', () => fin('cancelled'));
+      confirmWin.focus();
+    }catch(e){ done = true; closeConfirmWin(); inline(); return; }
+    /* if the pop-up is closed without an answer, ask again in the page so the serial is never left undecided */
+    timer = setInterval(() => { if (!done && !confirmAlive()){ done = true; clearInterval(timer); confirmWin = null; inline(); } }, 400);
+  });
+}
+async function decideReservedSerials(serials, duplicateKeys, students){
   const box = $('#batchWarn');
-  if (!serials.length){ offerDuplicatePrint(duplicateKeys); return; }
-  box.hidden = false;
-  box.innerHTML = `<p><b>Did the original certificate${serials.length === 1 ? '' : 's'} print successfully?</b> The browser cannot tell whether you clicked Print or Cancel. Confirm manually. Reserved serial${serials.length === 1 ? '' : 's'}: ${esc(serials.join(', '))}.</p>` +
-    '<div class="btnrow"><button type="button" id="serialPrinted" class="primary">Yes — printed successfully</button><button type="button" id="serialCancelled">No — cancelled / not printed</button></div>';
-  $('#serialPrinted').addEventListener('click', async () => {
-    box.hidden = true;
+  if (!serials.length){ closeConfirmWin(); setAwaiting(false); offerDuplicatePrint(duplicateKeys); return; }
+  const choice = await askPrintResult(serials);
+  if (choice === 'printed'){
+    box.hidden = true; closeConfirmWin(); try{ window.focus(); }catch(e){}
+    setAwaiting(false);
     setMsg('#printMsg', 'Serial number(s) confirmed as printed: ' + serials.join(', '), 'ok');
+    try{ await confirmSerialsToApi(serials, students || []); }
+    catch(error){ setMsg('#printMsg', 'Printed, but the student names could not be written to the serial log: ' + (error.message || error) + ' (serials ' + serials.join(', ') + ')', 'err'); }
     await refreshSerialFromApi();
     offerDuplicatePrint(duplicateKeys);
-  }, {once:true});
-  $('#serialCancelled').addEventListener('click', async () => {
-    $('#serialPrinted').disabled = true; $('#serialCancelled').disabled = true;
+  } else {
     try{
       await releaseSerialsToApi(serials);
-      box.hidden = true;
       setMsg('#printMsg', 'Print cancelled. Serial number(s) returned to the available pool: ' + serials.join(', '), 'ok');
     }catch(error){
       setMsg('#printMsg', 'Could not return serial number(s) automatically. Please contact the administrator: ' + serials.join(', ') + '. ' + (error.message || error), 'err');
-      box.hidden = true;
     }
+    box.hidden = true; closeConfirmWin(); try{ window.focus(); }catch(e){}
+    setAwaiting(false);
     await refreshSerialFromApi();
-  }, {once:true});
+  }
 }
 window.addEventListener('afterprint', () => {
   $('#printRoot').innerHTML = '';
   const serials = pendingSerials.slice();
   const duplicateKeys = S.pendingDup ? S.pendingDup.slice() : null;
-  pendingSerials = []; S.pendingAdvance = 0; S.pendingDup = null; S.ack = false;
-  if (serials.length) decideReservedSerials(serials, duplicateKeys);
+  const students = pendingStudents.slice();
+  pendingSerials = []; pendingStudents = []; S.pendingAdvance = 0; S.pendingDup = null; S.ack = false;
+  if (serials.length) decideReservedSerials(serials, duplicateKeys, students);
   else offerDuplicatePrint(duplicateKeys);
 });
 document.querySelectorAll('input[name=who]').forEach(r => r.addEventListener('change', () => { if (r.checked) setWho(r.value); }));
