@@ -198,6 +198,7 @@ body.is-landing #landing{display:flex}
 @media (prefers-reduced-motion:reduce){.l-card,.l-card .go svg{transition:none}.l-card:hover{transform:none}}
 header.top .help-link{margin-left:auto;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 11px;background:var(--soft)}
 header.top .help-link:hover{border-color:var(--accent)}
+header.top .reg-link ~ .help-link{margin-left:0}
 header.top .swap{margin-left:0;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 11px;background:var(--soft)}
 header.top .swap:hover{border-color:var(--accent)}
 @media print{
@@ -282,6 +283,7 @@ header.top .swap:hover{border-color:var(--accent)}
 <header class="top">
   <h1>School Leaving Certificate Generator</h1>
   <span class="sub" id="secName"></span>
+  <a class="help-link reg-link" href="serials.html" onclick="window.open(this.href, '_blank'); return false;">Serial register</a>
   <a class="help-link" href="help.html" onclick="window.open(this.href, '_blank'); return false;">Help</a>
   <a class="swap" href="#" id="swapSec">Change section</a>
 </header>
