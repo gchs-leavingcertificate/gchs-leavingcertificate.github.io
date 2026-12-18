@@ -832,7 +832,7 @@ async function releaseSerialsToApi(serials){
 /* ---------- application state ---------- */
 const S = {
   headers: [], rows: [], mapping: {}, index: new Map(), dups: new Set(), current: null, wb: null,
-  editsMap: {}, dupCache: {}, lastMode: null, sel: new Set(), who: 'one', view: 'orig', pendingAdvance: 0, pendingDup: null, ack: false,
+  editsMap: {}, dupCache: {}, dupManual: {}, lastMode: null, sel: new Set(), who: 'one', view: 'orig', pendingAdvance: 0, pendingDup: null, ack: false,
   cfg: (() => {
     const saved = store.get(SECT.cfgKey, {});
     const c = Object.assign({v:4, paper:'A4', pw:210, ph:297, size:100, ox:0, oy:0, mode:'full', autoSerial:true, serial:'',
@@ -1085,13 +1085,14 @@ function applyPage(booklet){
   /* duplicate-only mode: the serial comes from the Serial Log (by G.R. No.), never from the next-serial counter */
   $('#serialLbl').textContent = duplicateOnly ? 'Serial No. of the original certificate' : 'Serial No. of the first certificate';
   $('#serialHint').textContent = duplicateOnly
-    ? 'Enter the G.R. No. above. The serial number of the original certificate is looked up in the Serial Log (printed certificates only). No new serial number is reserved.'
+    ? 'Enter the G.R. No. above. The serial number of the original certificate is looked up in the Serial Log. For an old certificate that is not in the log, you can type its serial number here. No new serial number is reserved.'
     : 'The shared school register supplies the next 5-digit number. A separate number is reserved for each selected student; duplicates use the same number as the original certificate.';
   $('#serial').placeholder = duplicateOnly ? 'Filled from the Serial Log' : 'e.g. 1801';
+  if (!duplicateOnly) $('#serial').readOnly = true;
   $('#autoSerial').closest('label').style.display = duplicateOnly ? 'none' : '';
   if (S.lastMode !== c.mode){
     const was = S.lastMode; S.lastMode = c.mode;
-    if (duplicateOnly){ S.dupCache = {}; setMsg('#serialMsg', '', ''); syncDupSerial(); }
+    if (duplicateOnly){ S.dupCache = {}; S.dupManual = {}; setMsg('#serialMsg', '', ''); syncDupSerial(); }
     else if (was) refreshSerialFromApi();
   }
 }
@@ -1126,7 +1127,13 @@ function bindCfg(){
                          ['#dLast','lastSchool'],['#dNat','nationality'],['#dCountry','country'],['#dState','state'],['#dTaluka','taluka'],['#dDist','dist']])
     $(id).addEventListener('input', e => { c.d[k] = e.target.value; saveCfg(); refill(); });
   $('#certDate').addEventListener('input', refill);
-  $('#serial').addEventListener('input', e => { c.serial = e.target.value; saveCfg(); const el = $('#f_serial'); el.value = e.target.value; fit(el); });
+  $('#serial').addEventListener('input', e => {
+    if (c.mode === 'dup'){   /* an old certificate's serial, typed by hand: kept per student, never saved as the next serial */
+      const k = S.current && S.current.key, v = e.target.value.trim();
+      if (k){ S.dupManual[k] = v; setMsg('#serialMsg', v ? 'Using the serial number you typed (' + v + ') for G.R. No. ' + k + '. It is not in the Serial Log, so check it against the old register.' : 'Type the original serial number of this old certificate.', v ? 'warn' : ''); }
+      const el = $('#f_serial'); el.value = e.target.value; fit(el); return;
+    }
+    c.serial = e.target.value; saveCfg(); const el = $('#f_serial'); el.value = e.target.value; fit(el); });
   $('#f_serial').value = c.serial || '';
 }
 function nextSerial(s){ const m = String(s).match(/^(\D*)(\d+)(\D*)$/); return m ? m[1] + String(+m[2] + 1).padStart(m[2].length, '0') + m[3] : s; }
@@ -1208,7 +1215,7 @@ function serialList(n){
 }
 /* kind: 'main' = certificates (plus duplicates when chosen), 'dup' = duplicates only */
 function buildPages(kind, keys){
-  const ser = (kind === 'dup' && S.cfg.mode === 'dup') ? keys.map(k => S.dupCache[k] || '') : serialList(keys.length), full = S.cfg.mode === 'full';
+  const ser = (kind === 'dup' && S.cfg.mode === 'dup') ? keys.map(k => S.dupCache[k] || S.dupManual[k] || '') : serialList(keys.length), full = S.cfg.mode === 'full';
   const orig = [], dups = [];
   keys.forEach((k, n) => {
     const {vals} = studentVals(k);
@@ -1293,15 +1300,21 @@ async function printMain(){
 }
 /* ---- duplicate-only mode: look up original serials ---- */
 let dupTimer = null, dupSyncId = 0;
+/* serial for a student: the one in the Serial Log, else the one typed by hand for an old certificate */
+const dupSerialOf = k => (k && (S.dupCache[k] || S.dupManual[k])) || '';
 function showDupSerial(k){
-  const v = (k && S.dupCache[k]) || '', el = $('#f_serial');
+  const el = $('#f_serial'), looked = !!k && (k in S.dupCache), notInLog = looked && !S.dupCache[k];
+  const v = dupSerialOf(k);
   el.value = v; $('#serial').value = v; fit(el);
+  $('#serial').readOnly = !notInLog;      /* editable only when this student is not in the Serial Log */
+  $('#serial').placeholder = notInLog ? 'Original serial no. (old certificate)' : 'Filled from the Serial Log';
 }
 function syncDupSerial(){
   if (S.cfg.mode !== 'dup') return;
   clearTimeout(dupTimer); dupTimer = setTimeout(runDupSync, 250);
 }
 const fmtDay = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}) : ''; };
+const OLD_HELP = 'If this is an older certificate (issued before the Serial Log), type its original serial number in the box above, copied from the old register.';
 async function runDupSync(){
   if (S.cfg.mode !== 'dup') return;
   const id = ++dupSyncId, keys = chosenKeys();
@@ -1317,14 +1330,15 @@ async function runDupSync(){
   }
   const cur = S.current && keys.includes(S.current.key) ? S.current.key : keys[0];
   showDupSerial(cur);
-  const miss = keys.filter(k => !S.dupCache[k]);
+  const miss = keys.filter(k => !dupSerialOf(k));
   if (keys.length === 1){
     const k = keys[0], i = S.dupCache[k + '|i'];
-    if (miss.length) setMsg('#serialMsg', 'No printed certificate found in the Serial Log for G.R. No. ' + k + '. A duplicate can only be made after the original is printed and confirmed.', 'err');
-    else setMsg('#serialMsg', 'Original serial number: ' + S.dupCache[k] + (i ? ' (printed ' + fmtDay(i.time) + (i.name ? ' for ' + i.name : '') + ')' : '') + '. Check the name matches.', 'ok');
+    if (S.dupCache[k]) setMsg('#serialMsg', 'Original serial number: ' + S.dupCache[k] + (i ? ' (printed ' + fmtDay(i.time) + (i.name ? ' for ' + i.name : '') + ')' : '') + '. Check the name matches.', 'ok');
+    else if (S.dupManual[k]) setMsg('#serialMsg', 'Using the serial number you typed (' + S.dupManual[k] + ') for G.R. No. ' + k + '. It is not in the Serial Log, so check it against the old register.', 'warn');
+    else setMsg('#serialMsg', 'No printed certificate for G.R. No. ' + k + ' in the Serial Log. ' + OLD_HELP, 'warn');
   } else if (miss.length){
-    setMsg('#serialMsg', 'Serial numbers found for ' + (keys.length - miss.length) + ' of ' + keys.length + ' students. No printed certificate in the Serial Log for G.R. No.: ' + miss.slice(0, 8).join(', ') + (miss.length > 8 ? ', ...' : '') + '.', 'err');
-  } else setMsg('#serialMsg', 'Serial numbers found for all ' + keys.length + ' students.', 'ok');
+    setMsg('#serialMsg', 'Serial numbers ready for ' + (keys.length - miss.length) + ' of ' + keys.length + ' students. Not in the Serial Log: ' + miss.slice(0, 8).join(', ') + (miss.length > 8 ? ', ...' : '') + '. For an old certificate, click that student\'s name and type its original serial number.', 'warn');
+  } else setMsg('#serialMsg', 'Serial numbers ready for all ' + keys.length + ' students.', 'ok');
 }
 /* fresh lookup at print time, so a duplicate can never carry a missing or stale serial */
 async function ensureDupSerials(keys){
@@ -1333,10 +1347,10 @@ async function ensureDupSerials(keys){
   try{ info = await findSerialsForGrs(keys); }
   catch(error){ setMsg('#printMsg', 'Could not read the Serial Log, so nothing was printed: ' + (error.message || error), 'err'); return false; }
   keys.forEach(k => { S.dupCache[k] = info[k] ? info[k].serial : null; if (info[k]) S.dupCache[k + '|i'] = info[k]; });
-  const miss = keys.filter(k => !info[k]);
+  const miss = keys.filter(k => !dupSerialOf(k));
   if (miss.length){
-    setMsg('#printMsg', 'No printed certificate found in the Serial Log for G.R. No.: ' + miss.slice(0, 10).join(', ') + (miss.length > 10 ? ', ...' : '') + '. A duplicate can only be made after the original is printed and confirmed. Nothing was printed.', 'err');
-    showDupSerial(null); return false;
+    setMsg('#printMsg', 'No serial number for G.R. No.: ' + miss.slice(0, 10).join(', ') + (miss.length > 10 ? ', ...' : '') + '. They are not in the Serial Log. For an old certificate, select that student and type its original serial number. Nothing was printed.', 'err');
+    showDupSerial(S.current && keys.includes(S.current.key) ? S.current.key : keys[0]); return false;
   }
   setMsg('#printMsg', '', '');
   showDupSerial(S.current && keys.includes(S.current.key) ? S.current.key : keys[0]);
