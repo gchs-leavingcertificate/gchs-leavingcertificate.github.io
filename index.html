@@ -341,9 +341,9 @@ header.top .swap:hover{border-color:var(--accent)}
         <div class="msg" id="bPasteMsg"></div>
       </div>
       <div class="msg" id="findMsg" role="status"></div>
-      <label class="f" for="serial">Serial No. of the first certificate</label>
+      <label class="f" for="serial" id="serialLbl">Serial No. of the first certificate</label>
       <input type="text" id="serial" inputmode="numeric" placeholder="e.g. 1801">
-      <p class="hint">The shared school register supplies the next 5-digit number. A separate number is reserved for each selected student; duplicates use the same number as the original certificate.</p>
+      <p class="hint" id="serialHint">The shared school register supplies the next 5-digit number. A separate number is reserved for each selected student; duplicates use the same number as the original certificate.</p>
       <label class="chk"><input type="checkbox" id="autoSerial"> Use the shared school serial register (recommended)</label>
       <div class="msg" id="serialMsg" role="status"></div>
     </section>
@@ -774,6 +774,7 @@ function serialApiRequest(params){
   });
 }
 async function refreshSerialFromApi(){
+  if (S.cfg.mode === 'dup') return false;   /* duplicates use the original's serial, not the next one */
   try{
     const data = await serialApiRequest({action:'get'});
     if (!data || data.success !== true || !data.nextSerial) throw new Error(data && data.error || 'Invalid response from serial service.');
@@ -810,6 +811,17 @@ async function confirmSerialsToApi(serials, students){
   }
   return {success:true};
 }
+/* Duplicates: find the serial number of each student's PRINTED original in the Serial Log. Returns { grKey: {serial, name, time} } */
+async function findSerialsForGrs(grs){
+  const out = {};
+  for (let a = 0; a < grs.length; a += 40){
+    const data = await serialApiRequest({action:'find', grs: grs.slice(a, a + 40).join(','), key:SERIAL_API_KEY});
+    if (!data || data.success !== true) throw new Error(data && data.error || 'The serial service could not search the Serial Log.');
+    if (data.section !== SEC) throw new Error('The serial service did not confirm the ' + SECT.label + ' section. Deploy the latest Serial_Register script version.');
+    Object.assign(out, data.found || {});
+  }
+  return out;
+}
 async function releaseSerialsToApi(serials){
   if (!serials || !serials.length) return {success:true};
   const data = await serialApiRequest({action:'release', serials:serials.join(','), key:SERIAL_API_KEY});
@@ -820,7 +832,7 @@ async function releaseSerialsToApi(serials){
 /* ---------- application state ---------- */
 const S = {
   headers: [], rows: [], mapping: {}, index: new Map(), dups: new Set(), current: null, wb: null,
-  editsMap: {}, sel: new Set(), who: 'one', view: 'orig', pendingAdvance: 0, pendingDup: null, ack: false,
+  editsMap: {}, dupCache: {}, lastMode: null, sel: new Set(), who: 'one', view: 'orig', pendingAdvance: 0, pendingDup: null, ack: false,
   cfg: (() => {
     const saved = store.get(SECT.cfgKey, {});
     const c = Object.assign({v:4, paper:'A4', pw:210, ph:297, size:100, ox:0, oy:0, mode:'full', autoSerial:true, serial:'',
@@ -999,6 +1011,7 @@ function selectStudent(q, reset){
   const miss = ['dobWords','leavingDate','reason'].filter(k => !v[k]);
   if (miss.length) msg += ' Still empty: ' + miss.map(k => ({dobWords:'date of birth', leavingDate:'date of leaving', reason:'reason for leaving'})[k]).join(', ') + '.';
   setMsg('#findMsg', msg, cls);
+  syncDupSerial();
 }
 
 /* ---------- loading a file ---------- */
@@ -1060,7 +1073,7 @@ function applyPage(booklet){
   document.body.classList.add('mode-full');
   const duplicateOnly = c.mode === 'dup';
   $('#modeHint').textContent = duplicateOnly
-    ? 'Prints only the duplicate copy, marked DUPLICATE COPY. The original certificate is not printed and no new serial number is reserved.'
+    ? 'Prints only the duplicate copy, marked DUPLICATE COPY, with the serial number of the original certificate (looked up in the Serial Log from the G.R. No.). The original is not printed and no new serial number is reserved.'
     : 'Prints the whole certificate: headings, lines, serial number and details, on plain paper.';
   $('#dupOptions').hidden = duplicateOnly;
   $('#printBtn').textContent = duplicateOnly ? 'Print Duplicate' : 'Print certificate';
@@ -1069,6 +1082,18 @@ function applyPage(booklet){
     pdf: 'Prints the certificates only. The duplicates are saved as one PDF file on this computer (check your Downloads folder).',
     none: 'No duplicate is made.'
   })[c.dupMode];
+  /* duplicate-only mode: the serial comes from the Serial Log (by G.R. No.), never from the next-serial counter */
+  $('#serialLbl').textContent = duplicateOnly ? 'Serial No. of the original certificate' : 'Serial No. of the first certificate';
+  $('#serialHint').textContent = duplicateOnly
+    ? 'Enter the G.R. No. above. The serial number of the original certificate is looked up in the Serial Log (printed certificates only). No new serial number is reserved.'
+    : 'The shared school register supplies the next 5-digit number. A separate number is reserved for each selected student; duplicates use the same number as the original certificate.';
+  $('#serial').placeholder = duplicateOnly ? 'Filled from the Serial Log' : 'e.g. 1801';
+  $('#autoSerial').closest('label').style.display = duplicateOnly ? 'none' : '';
+  if (S.lastMode !== c.mode){
+    const was = S.lastMode; S.lastMode = c.mode;
+    if (duplicateOnly){ S.dupCache = {}; setMsg('#serialMsg', '', ''); syncDupSerial(); }
+    else if (was) refreshSerialFromApi();
+  }
 }
 function layout(){
   const avail = $('#preview').clientWidth - 40;
@@ -1138,7 +1163,7 @@ function renderBatch(){
   $('#bSheets').innerHTML = sheets.length > 1 ? sheets.map(s => `<button type="button" data-sheet="${esc(s)}">Tick all of ${esc(s)}</button>`).join('') : '';
   countBatch();
 }
-function countBatch(){ $('#bCount').textContent = `${S.sel.size} ticked of ${S.index.size} students.`; }
+function countBatch(){ $('#bCount').textContent = `${S.sel.size} ticked of ${S.index.size} students.`; syncDupSerial(); }
 function markCur(){
   document.querySelectorAll('#bList .brow').forEach(r => r.classList.toggle('cur', !!S.current && r.dataset.k === S.current.key));
 }
@@ -1152,6 +1177,7 @@ function setWho(w){
   document.querySelectorAll('input[name=who]').forEach(r => r.checked = r.value === w);
   if (w === 'many') renderBatch();
   S.ack = false; $('#batchWarn').hidden = true;
+  syncDupSerial();
 }
 function tickByNumbers(){
   const parts = $('#bPaste').value.split(/[\s,;]+/).filter(Boolean), miss = []; let n = 0;
@@ -1182,7 +1208,7 @@ function serialList(n){
 }
 /* kind: 'main' = certificates (plus duplicates when chosen), 'dup' = duplicates only */
 function buildPages(kind, keys){
-  const ser = serialList(keys.length), full = S.cfg.mode === 'full';
+  const ser = (kind === 'dup' && S.cfg.mode === 'dup') ? keys.map(k => S.dupCache[k] || '') : serialList(keys.length), full = S.cfg.mode === 'full';
   const orig = [], dups = [];
   keys.forEach((k, n) => {
     const {vals} = studentVals(k);
@@ -1265,8 +1291,60 @@ async function printMain(){
     $('#printBtn').disabled = awaitingConfirm;
   }
 }
-function printDupOnly(){
+/* ---- duplicate-only mode: look up original serials ---- */
+let dupTimer = null, dupSyncId = 0;
+function showDupSerial(k){
+  const v = (k && S.dupCache[k]) || '', el = $('#f_serial');
+  el.value = v; $('#serial').value = v; fit(el);
+}
+function syncDupSerial(){
+  if (S.cfg.mode !== 'dup') return;
+  clearTimeout(dupTimer); dupTimer = setTimeout(runDupSync, 250);
+}
+const fmtDay = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}) : ''; };
+async function runDupSync(){
+  if (S.cfg.mode !== 'dup') return;
+  const id = ++dupSyncId, keys = chosenKeys();
+  if (!keys.length){ showDupSerial(null); setMsg('#serialMsg', S.who === 'one' ? 'Find a student by G.R. No. to look up the serial number of the original certificate.' : 'Tick students to look up the serial numbers of their original certificates.', ''); return; }
+  const need = keys.filter(k => !(k in S.dupCache));
+  let info = {};
+  if (need.length){
+    setMsg('#serialMsg', 'Looking up the serial number in the Serial Log...', '');
+    try{ info = await findSerialsForGrs(need); }
+    catch(error){ if (id !== dupSyncId) return; showDupSerial(null); setMsg('#serialMsg', 'Could not read the Serial Log: ' + (error.message || error), 'err'); return; }
+    if (id !== dupSyncId) return;
+    need.forEach(k => { S.dupCache[k] = info[k] ? info[k].serial : null; if (info[k]) S.dupCache[k + '|i'] = info[k]; });
+  }
+  const cur = S.current && keys.includes(S.current.key) ? S.current.key : keys[0];
+  showDupSerial(cur);
+  const miss = keys.filter(k => !S.dupCache[k]);
+  if (keys.length === 1){
+    const k = keys[0], i = S.dupCache[k + '|i'];
+    if (miss.length) setMsg('#serialMsg', 'No printed certificate found in the Serial Log for G.R. No. ' + k + '. A duplicate can only be made after the original is printed and confirmed.', 'err');
+    else setMsg('#serialMsg', 'Original serial number: ' + S.dupCache[k] + (i ? ' (printed ' + fmtDay(i.time) + (i.name ? ' for ' + i.name : '') + ')' : '') + '. Check the name matches.', 'ok');
+  } else if (miss.length){
+    setMsg('#serialMsg', 'Serial numbers found for ' + (keys.length - miss.length) + ' of ' + keys.length + ' students. No printed certificate in the Serial Log for G.R. No.: ' + miss.slice(0, 8).join(', ') + (miss.length > 8 ? ', ...' : '') + '.', 'err');
+  } else setMsg('#serialMsg', 'Serial numbers found for all ' + keys.length + ' students.', 'ok');
+}
+/* fresh lookup at print time, so a duplicate can never carry a missing or stale serial */
+async function ensureDupSerials(keys){
+  setMsg('#printMsg', 'Looking up the serial numbers in the Serial Log...', '');
+  let info;
+  try{ info = await findSerialsForGrs(keys); }
+  catch(error){ setMsg('#printMsg', 'Could not read the Serial Log, so nothing was printed: ' + (error.message || error), 'err'); return false; }
+  keys.forEach(k => { S.dupCache[k] = info[k] ? info[k].serial : null; if (info[k]) S.dupCache[k + '|i'] = info[k]; });
+  const miss = keys.filter(k => !info[k]);
+  if (miss.length){
+    setMsg('#printMsg', 'No printed certificate found in the Serial Log for G.R. No.: ' + miss.slice(0, 10).join(', ') + (miss.length > 10 ? ', ...' : '') + '. A duplicate can only be made after the original is printed and confirmed. Nothing was printed.', 'err');
+    showDupSerial(null); return false;
+  }
+  setMsg('#printMsg', '', '');
+  showDupSerial(S.current && keys.includes(S.current.key) ? S.current.key : keys[0]);
+  return true;
+}
+async function printDupOnly(){
   const keys = startPrint('dup', printDupOnly); if (!keys) return;
+  if (S.cfg.mode === 'dup' && !(await ensureDupSerials(keys))) return;
   S.pendingAdvance = 0; S.pendingDup = null;
   runPrint(buildPages('dup', keys), false);
 }
@@ -1328,6 +1406,7 @@ async function savePdf(keys){
 }
 async function savePdfOnly(){
   const keys = startPrint('dup', savePdfOnly); if (!keys) return;
+  if (S.cfg.mode === 'dup' && !(await ensureDupSerials(keys))) return;
   await savePdf(keys);
 }
 
