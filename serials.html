@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serial Register | Gloria Convent High School</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;800;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#110d10;--panel:#1a1519;--soft:#241c22;--fg:#f4f1ea;--muted:#b1aaa3;--line:#34292f;--accent:#e04a5f;
+  --ok:#6fd49a;--warn:#e8b45a;--info:#8fa8ff;color-scheme:dark;
+  --sans:"Inter Tight","Helvetica Neue",Arial,system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;color:var(--fg);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased;min-height:100vh;
+  background:radial-gradient(60rem 36rem at 92% -10%,rgba(98,76,190,.30),transparent 62%),radial-gradient(40rem 28rem at 10% 105%,rgba(224,74,95,.12),transparent 60%),var(--bg);background-attachment:fixed}
+a{color:var(--accent)}
+button,input{font:inherit;color:var(--fg)}
+button{cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--soft);padding:8px 14px;font-weight:600}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#110d10;font-weight:700}
+:focus-visible{outline:3px solid var(--fg);outline-offset:2px;border-radius:6px}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:12px 24px;background:rgba(26,21,25,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+header .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+header b{font-weight:800;letter-spacing:-.02em;font-size:17px}
+header .sub{color:var(--muted);font-size:13.5px;font-weight:500}
+header .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+header .upd{color:var(--muted);font-size:13px}
+header a.back{font-size:14px;font-weight:600;text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:7px 13px;background:var(--soft);color:var(--fg)}
+header a.back:hover{border-color:var(--accent)}
+main{width:min(1100px,100%);margin:0 auto;padding:28px 24px 70px}
+.tabs{display:flex;gap:8px;margin-bottom:20px}
+.tab{padding:9px 20px;font-size:15px}
+.tab[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#110d10;font-weight:700}
+.cards{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:14px}
+.card{border:1px solid var(--line);border-radius:16px;background:rgba(244,241,234,.04);padding:18px 20px}
+.card .k{font-size:12.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.card .v{font-size:clamp(30px,4.2vw,48px);font-weight:800;letter-spacing:-.03em;line-height:1.05;margin-top:6px;font-variant-numeric:tabular-nums}
+.card .d{font-size:13px;color:var(--muted);margin-top:4px}
+.card.next{border-color:rgba(224,74,95,.6);background:rgba(224,74,95,.08)}
+.card.next .v{color:var(--accent)}
+.card.pr .v{color:var(--ok)}.card.rs .v{color:var(--warn)}.card.av .v{color:var(--info)}
+.alert{margin:16px 0 0;padding:10px 14px;border-left:3px solid var(--warn);background:rgba(232,180,90,.08);border-radius:0 8px 8px 0;font-size:14px;color:#e6dcc8}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:26px 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border-radius:999px;padding:6px 14px;font-size:13.5px}
+.chip[aria-pressed=true]{background:var(--fg);color:#110d10;border-color:var(--fg)}
+.search{margin-left:auto;flex:1 1 240px;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.tw{border:1px solid var(--line);border-radius:14px;overflow:auto;background:rgba(26,21,25,.7)}
+table{width:100%;border-collapse:collapse;min-width:640px}
+th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700;position:sticky;top:0;background:#1d171b}
+tr:last-child td{border-bottom:0}
+td.n{font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+td.nm{white-space:normal;min-width:180px}
+td.t{color:var(--muted);font-size:13.5px}
+.pill{display:inline-block;border-radius:999px;padding:2px 11px;font-size:12.5px;font-weight:700;border:1px solid}
+.pill.Printed{color:var(--ok);border-color:rgba(111,212,154,.45);background:rgba(111,212,154,.1)}
+.pill.Reserved{color:var(--warn);border-color:rgba(232,180,90,.5);background:rgba(232,180,90,.1)}
+.pill.Available{color:var(--info);border-color:rgba(143,168,255,.45);background:rgba(143,168,255,.1)}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+.more{display:block;margin:14px auto 0}
+.msg{margin:16px 0 0;font-size:14px}.msg.err{color:#ff8f9b}
+.lock{max-width:420px;margin:12vh auto 0;border:1px solid var(--line);border-radius:18px;background:rgba(244,241,234,.04);padding:28px}
+.lock h1{margin:0 0 6px;font-size:28px;font-weight:800;letter-spacing:-.03em}
+.lock p{margin:0 0 16px;color:var(--muted)}
+.lock input{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+[hidden]{display:none!important}
+@media (max-width:820px){.cards{grid-template-columns:1fr 1fr}.card.next{grid-column:1/-1}header .sub{display:none}}
+@media (max-width:520px){main{padding:20px 16px 60px}header{padding:10px 16px}.search{max-width:none;margin-left:0}}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" aria-hidden="true"></span><b>Serial Register</b><span class="sub">Gloria Convent High School</span>
+  <div class="right">
+    <span class="upd" id="upd" hidden></span>
+    <button type="button" id="refresh" hidden>Refresh</button>
+    <a class="back" href="index.html">&larr; Generator</a>
+  </div>
+</header>
+
+<main>
+  <form class="lock" id="lock">
+    <h1>Serial Register</h1>
+    <p>This page lists student names, so it asks for the view password.</p>
+    <input type="password" id="pw" placeholder="View password" autocomplete="current-password" required>
+    <button class="primary" type="submit" style="width:100%">Open</button>
+    <p class="msg err" id="lockMsg" hidden></p>
+  </form>
+
+  <div id="app" hidden>
+    <div class="tabs" role="tablist" aria-label="Section">
+      <button class="tab" role="tab" data-sec="primary" aria-selected="true">Primary</button>
+      <button class="tab" role="tab" data-sec="secondary" aria-selected="false">Secondary</button>
+    </div>
+    <div class="cards">
+      <div class="card next"><div class="k">Next serial</div><div class="v" id="cNext">-</div><div class="d" id="cNextD">the number the next certificate will get</div></div>
+      <div class="card pr"><div class="k">Printed</div><div class="v" id="cPr">-</div><div class="d">confirmed</div></div>
+      <div class="card rs"><div class="k">Reserved</div><div class="v" id="cRs">-</div><div class="d">awaiting Yes / No</div></div>
+      <div class="card av"><div class="k">Available</div><div class="v" id="cAv">-</div><div class="d">returned, reused first</div></div>
+    </div>
+    <p class="alert" id="alert" hidden></p>
+    <p class="msg err" id="appMsg" hidden></p>
+
+    <div class="bar">
+      <div class="chips" id="chips"></div>
+      <input class="search" id="q" type="search" placeholder="Search serial, GR no. or name" aria-label="Search">
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Serial</th><th>Status</th><th>Student</th><th>GR No.</th><th>Updated</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table><div class="empty" id="empty" hidden>Nothing to show.</div></div>
+    <button type="button" class="more" id="more" hidden>Show more</button>
+  </div>
+</main>
+
+<script>
+"use strict";
+const API_URL = 'https://script.google.com/macros/s/AKfycbwvL5dEEUIUsN9r4TPEvRYH9hivpPnNA2CTc35U4QG6N-s-AoJdOlcbv6v7cvrVEyNh/exec';
+const $ = s => document.querySelector(s);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = { get(k){ try{ return sessionStorage.getItem(k); }catch(e){ return null; } }, set(k, v){ try{ sessionStorage.setItem(k, v); }catch(e){} }, del(k){ try{ sessionStorage.removeItem(k); }catch(e){} } };
+const S = { pw: store.get('slc.view') || '', sec: 'primary', data: {}, filter: 'All', q: '', limit: 100, at: null };
+
+function jsonp(params){
+  return new Promise((resolve, reject) => {
+    const cb = 'slcList_' + Date.now() + '_' + Math.floor(Math.random() * 1e5), sc = document.createElement('script');
+    const timer = setTimeout(() => done(new Error('The serial service timed out.')), 25000);
+    function done(err, data){ clearTimeout(timer); delete window[cb]; sc.remove(); err ? reject(err) : resolve(data); }
+    window[cb] = d => done(null, d);
+    sc.onerror = () => done(new Error('Could not contact the Google serial service.'));
+    sc.src = API_URL + '?' + new URLSearchParams(Object.assign({}, params, {callback: cb})).toString();
+    document.head.appendChild(sc);
+  });
+}
+async function load(sec){
+  const d = await jsonp({action: 'list', section: sec, viewKey: S.pw});
+  if (!d || d.success !== true) throw new Error(d && d.error || 'Invalid response from the serial service.');
+  if (d.section !== sec) throw new Error('The serial service did not confirm the ' + sec + ' section. Deploy the latest Serial_Register script version.');
+  return d;
+}
+async function refresh(){
+  $('#refresh').disabled = true; $('#appMsg').hidden = true;
+  try{
+    const [p, s] = await Promise.all([load('primary'), load('secondary')]);
+    S.data = {primary: p, secondary: s}; S.at = new Date();
+    $('#upd').hidden = false; $('#upd').textContent = 'Updated ' + S.at.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+    render();
+  }catch(e){
+    const msg = e.message || String(e);
+    if (/password/i.test(msg)){ store.del('slc.view'); S.pw = ''; showLock(msg); }
+    else { $('#appMsg').textContent = msg; $('#appMsg').hidden = false; }
+  }finally{ $('#refresh').disabled = false; }
+}
+function showLock(msg){
+  $('#app').hidden = true; $('#refresh').hidden = true; $('#upd').hidden = true; $('#lock').hidden = false;
+  $('#lockMsg').hidden = !msg; $('#lockMsg').textContent = msg || ''; $('#pw').value = ''; $('#pw').focus();
+}
+function fmt(iso){
+  const d = new Date(iso); if (!iso || isNaN(d)) return '';
+  return d.toLocaleString('en-IN', {day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+}
+function render(){
+  const d = S.data[S.sec]; if (!d) return;
+  const rows = d.rows.slice().sort((a, b) => b.serial - a.serial);
+  const cnt = {Printed: 0, Reserved: 0, Available: 0};
+  rows.forEach(r => { if (r.status in cnt) cnt[r.status]++; });
+  $('#cNext').textContent = d.nextSerial; $('#cPr').textContent = cnt.Printed; $('#cRs').textContent = cnt.Reserved; $('#cAv').textContent = cnt.Available;
+  const al = $('#alert');
+  al.hidden = !cnt.Reserved;
+  if (cnt.Reserved) al.textContent = cnt.Reserved + (cnt.Reserved === 1 ? ' serial is' : ' serials are') + ' reserved but not confirmed. If one stays here for long, the print was probably interrupted before Yes or No was answered; check that certificate by hand.';
+  $('#chips').innerHTML = ['All', 'Printed', 'Reserved', 'Available'].map(f =>
+    '<button type="button" class="chip" data-f="' + f + '" aria-pressed="' + (S.filter === f) + '">' + f + ' (' + (f === 'All' ? rows.length : cnt[f]) + ')</button>').join('');
+  const q = S.q.trim().toLowerCase();
+  const list = rows.filter(r => (S.filter === 'All' || r.status === S.filter) && (!q || String(r.serial).includes(q) || r.gr.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)));
+  $('#rows').innerHTML = list.slice(0, S.limit).map(r =>
+    '<tr><td class="n">' + esc(r.serial) + '</td><td><span class="pill ' + esc(r.status) + '">' + esc(r.status) + '</span></td><td class="nm">' + esc(r.name || '\u2014') + '</td><td>' + esc(r.gr || '\u2014') + '</td><td class="t">' + esc(fmt(r.time)) + '</td></tr>').join('');
+  $('#empty').hidden = list.length > 0;
+  $('#more').hidden = list.length <= S.limit; $('#more').textContent = 'Show more (' + (list.length - S.limit) + ' left)';
+}
+function enter(){
+  $('#lock').hidden = true; $('#app').hidden = false; $('#refresh').hidden = false;
+  refresh();
+}
+$('#lock').addEventListener('submit', e => {
+  e.preventDefault(); S.pw = $('#pw').value; store.set('slc.view', S.pw); $('#lockMsg').hidden = true; enter();
+});
+$('#refresh').addEventListener('click', refresh);
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+  S.sec = b.dataset.sec; S.limit = 100; document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t === b))); render();
+}));
+$('#chips').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b){ S.filter = b.dataset.f; S.limit = 100; render(); } });
+$('#q').addEventListener('input', e => { S.q = e.target.value; S.limit = 100; render(); });
+$('#more').addEventListener('click', () => { S.limit += 200; render(); });
+if (S.pw) enter(); else showLock('');
+</script>
+</body>
+</html>
