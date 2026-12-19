@@ -478,7 +478,7 @@ const FIELDS = [
   {k:'religion', label:'Religion', al:['religion']},
   {k:'caste', label:'Caste', al:['caste','category']},
   {k:'subcaste', label:'Subcaste', al:['subcaste']},
-  {k:'birthPlace', label:'Place of birth', al:['placeofbirth','birthplace','pob','placeofbirthvillagecity']},
+  {k:'birthPlace', label:'Place of birth', al:['placeofbirth','birthplace','pob','placeofbirthvillagecity','city','village','cityvillage','villagecity','citytown','town','birthcity','cityofbirth','placeofbirthcity','pobcity','birthvillage']},
   {k:'taluka', label:'Taluka', al:['taluka','tehsil','tahsil']},
   {k:'dist', label:'District', al:['dist','district']},
   {k:'state', label:'State', al:['state']},
@@ -487,7 +487,7 @@ const FIELDS = [
   {k:'dobWords', label:'Date of birth in words', al:['dateofbirthinwords','dobinwords','dobwords','birthdateinwords']},
   {k:'lastSchool', label:'Last school attended and Std.', al:['lastschoolattended','lastschoolattendedandstd','lastschool','previousschool']},
   {k:'admissionDate', label:'Date of admission', al:['dateofadmission','admissiondate','doa']},
-  {k:'admissionStd', label:'Std at admission', al:['admissionstd','stdatadmission','stdofadmission','stdadmitted','admittedstd','admissionstandard']},
+  {k:'admissionStd', label:'Std at admission', al:['admissionstd','stdatadmission','stdofadmission','stdadmitted','admittedstd','admissionstandard','stdinwhichadmitted','standardinwhichadmitted','stdwhichadmitted','classinwhichadmitted','stdadmittedin','admittedinstd','admittedtostd','stdonadmission']},
   {k:'progress', label:'Progress', al:['progress']},
   {k:'conduct', label:'Conduct', al:['conduct']},
   {k:'leavingDate', label:'Date of leaving school', al:['dateofleavingschool','dateofleaving','leavingdate','dol']},
@@ -901,8 +901,9 @@ function autoMap(){
   const sig = S.headers.join('|'), saved = store.get('slc.map.' + sig, null);
   S.mapping = {};
   const nh = S.headers.map(norm), used = new Set();
-  if (saved){ for (const k of FKEYS) if (saved[k] != null && saved[k] < S.headers.length){ S.mapping[k] = saved[k]; used.add(saved[k]); } return; }
+  if (saved){ for (const k of FKEYS) if (saved[k] != null && saved[k] < S.headers.length){ S.mapping[k] = saved[k]; used.add(saved[k]); } }
   for (const f of FIELDS){
+    if (S.mapping[f.k] != null) continue;
     const i = nh.findIndex((h, ix) => !used.has(ix) && f.al.includes(h));
     if (i >= 0){ S.mapping[f.k] = i; used.add(i); }
   }
